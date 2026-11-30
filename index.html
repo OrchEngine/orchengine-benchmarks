@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OrchEngine Build Benchmarks</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --good: #3fb950;
+      --warn: #d29922;
+      --bad: #f85149;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fa;
+        --panel: #ffffff;
+        --border: #d0d7de;
+        --text: #1f2328;
+        --muted: #656d76;
+        --accent: #0969da;
+        --good: #1a7f37;
+        --warn: #9a6700;
+        --bad: #cf222e;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1rem;
+    }
+    h1 { margin: 0; font-size: 1.6rem; }
+    .meta { color: var(--muted); font-size: 0.9rem; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+    }
+    .card h2 {
+      margin: 0 0 0.75rem;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 0.5rem;
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.55rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .delta-good { color: var(--good); }
+    .delta-bad { color: var(--bad); }
+    .delta-flat { color: var(--muted); }
+    .empty {
+      padding: 2rem;
+      text-align: center;
+      color: var(--muted);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    svg { width: 100%; height: 200px; display: block; overflow: visible; }
+    .axis { stroke: var(--border); stroke-width: 1; }
+    .gridline { stroke: var(--border); stroke-width: 0.5; stroke-dasharray: 3 3; }
+    .axis-label { fill: var(--muted); font-size: 10px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>OrchEngine Build &amp; Run Benchmarks</h1>
+        <div class="meta" id="run-meta">Loading benchmark history…</div>
+      </div>
+      <div class="meta">Daily schedule: 05:00 UTC (02:00 UTC-3)</div>
+    </header>
+    <div id="content"></div>
+  </main>
+  <script>
+    const COLORS = ["#58a6ff", "#3fb950", "#d29922", "#f778ba", "#a371f7", "#f85149"];
+    const GROUPS = [
+      {
+        title: "Candidate Build (Debug)",
+        keys: ["cold_debug_ms", "warm_noop_debug_ms", "warm_input_only_debug_ms", "warm_source_edit_debug_ms", "add_workflow_debug_ms"]
+      },
+      {
+        title: "Candidate Build (Safe)",
+        keys: ["cold_safe_ms", "warm_source_edit_safe_ms", "add_workflow_safe_ms"]
+      }
+    ];
+
+    function fmtMs(ms) {
+      if (ms == null) return "—";
+      return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`;
+    }
+
+    function fmtDelta(cur, prev) {
+      if (cur == null || prev == null || prev === 0) return { text: "—", cls: "delta-flat" };
+      const pct = ((cur - prev) / prev) * 100;
+      const sign = pct > 0 ? "+" : "";
+      const cls = Math.abs(pct) < 2 ? "delta-flat" : pct < 0 ? "delta-good" : "delta-bad";
+      return { text: `${sign}${pct.toFixed(1)}%`, cls };
+    }
+
+    function indexBenchmarks(run) {
+      const map = new Map();
+      for (const b of run.benchmarks || []) map.set(b.name, b);
+      return map;
+    }
+
+    function renderChart(runs, group) {
+      const card = document.createElement("section");
+      card.className = "card";
+      const h2 = document.createElement("h2");
+      h2.textContent = group.title;
+      card.appendChild(h2);
+
+      const width = 480;
+      const height = 180;
+      const pad = { top: 10, right: 12, bottom: 24, left: 46 };
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+
+      let maxVal = 1;
+      for (const run of runs) {
+        const m = indexBenchmarks(run);
+        for (const k of group.keys) {
+          const v = m.get(k)?.value;
+          if (typeof v === "number" && v > maxVal) maxVal = v;
+        }
+      }
+
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.top + (plotH * i) / 4;
+        const line = document.createElementNS(ns, "line");
+        line.setAttribute("x1", pad.left);
+        line.setAttribute("x2", width - pad.right);
+        line.setAttribute("y1", y);
+        line.setAttribute("y2", y);
+        line.setAttribute("class", i === 4 ? "axis" : "gridline");
+        svg.appendChild(line);
+
+        const label = document.createElementNS(ns, "text");
+        label.setAttribute("x", pad.left - 6);
+        label.setAttribute("y", y + 3);
+        label.setAttribute("text-anchor", "end");
+        label.setAttribute("class", "axis-label");
+        label.textContent = fmtMs(maxVal * (1 - i / 4));
+        svg.appendChild(label);
+      }
+
+      const legend = document.createElement("div");
+      legend.className = "legend";
+
+      group.keys.forEach((key, idx) => {
+        const color = COLORS[idx % COLORS.length];
+        const pts = [];
+        runs.forEach((run, rIdx) => {
+          const v = indexBenchmarks(run).get(key)?.value;
+          if (typeof v !== "number") return;
+          const x = runs.length === 1 ? pad.left + plotW / 2 : pad.left + (plotW * rIdx) / (runs.length - 1);
+          const y = pad.top + plotH * (1 - v / maxVal);
+          pts.push({ x, y, v, run });
+        });
+
+        if (pts.length > 1) {
+          const path = document.createElementNS(ns, "path");
+          path.setAttribute("d", pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" "));
+          path.setAttribute("fill", "none");
+          path.setAttribute("stroke", color);
+          path.setAttribute("stroke-width", "2");
+          svg.appendChild(path);
+        }
+
+        for (const p of pts) {
+          const dot = document.createElementNS(ns, "circle");
+          dot.setAttribute("cx", p.x.toFixed(1));
+          dot.setAttribute("cy", p.y.toFixed(1));
+          dot.setAttribute("r", "3.5");
+          dot.setAttribute("fill", color);
+          const title = document.createElementNS(ns, "title");
+          title.textContent = `${key}: ${fmtMs(p.v)} (${p.run.timestamp.slice(0, 10)} @ ${p.run.commit})`;
+          dot.appendChild(title);
+          svg.appendChild(dot);
+        }
+
+        const item = document.createElement("span");
+        item.className = "legend-item";
+        item.innerHTML = `<span class="swatch" style="background:${color}"></span><code>${key}</code>`;
+        legend.appendChild(item);
+      });
+
+      card.appendChild(svg);
+      card.appendChild(legend);
+      return card;
+    }
+
+    async function load() {
+      const metaEl = document.getElementById("run-meta");
+      const contentEl = document.getElementById("content");
+      try {
+        const res = await fetch("./data/history.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const runs = await res.json();
+        if (!Array.isArray(runs) || runs.length === 0) {
+          metaEl.textContent = "0 runs recorded";
+          contentEl.innerHTML = `<div class="empty">No benchmark runs recorded yet. The daily 05:00 UTC (02:00 UTC-3) job will populate this dashboard.</div>`;
+          return;
+        }
+
+        const recent = runs.slice(-30);
+        const latest = runs[runs.length - 1];
+        const prev = runs.length > 1 ? runs[runs.length - 2] : null;
+        metaEl.innerHTML = `Latest run: <strong>${latest.timestamp}</strong> · commit <code>${latest.commit}</code> · Zig <code>${latest.zig_version}</code> · runner <code>${latest.runner}</code> (${runs.length} total runs)`;
+
+        const grid = document.createElement("div");
+        grid.className = "grid";
+        for (const group of GROUPS) grid.appendChild(renderChart(recent, group));
+        contentEl.appendChild(grid);
+
+        const tableCard = document.createElement("section");
+        tableCard.className = "card";
+        const latestMap = indexBenchmarks(latest);
+        const prevMap = prev ? indexBenchmarks(prev) : new Map();
+        const rows = (latest.benchmarks || []).map((b) => {
+          const p = prevMap.get(b.name);
+          const d = fmtDelta(b.value, p?.value);
+          return `<tr>
+            <td><code>${b.name}</code></td>
+            <td class="num">${fmtMs(b.value)}</td>
+            <td class="num">${fmtMs(p?.value)}</td>
+            <td class="num ${d.cls}">${d.text}</td>
+          </tr>`;
+        }).join("");
+        tableCard.innerHTML = `<h2>Latest Run Breakdown</h2>
+          <table>
+            <thead><tr><th>Benchmark</th><th class="num">Latest</th><th class="num">Previous</th><th class="num">Delta</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>`;
+        contentEl.appendChild(tableCard);
+      } catch (err) {
+        metaEl.textContent = "Failed to load history";
+        contentEl.innerHTML = `<div class="empty">Error loading <code>data/history.json</code>: ${err.message}</div>`;
+      }
+    }
+    load();
+  </script>
+</body>
+</html>
