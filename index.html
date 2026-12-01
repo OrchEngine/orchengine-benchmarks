@@ -137,17 +137,39 @@
     const GROUPS = [
       {
         title: "Candidate Build (Debug)",
+        unit: "ms",
         keys: ["cold_debug_ms", "warm_noop_debug_ms", "warm_input_only_debug_ms", "warm_source_edit_debug_ms", "add_workflow_debug_ms"]
       },
       {
         title: "Candidate Build (Safe)",
+        unit: "ms",
         keys: ["cold_safe_ms", "warm_source_edit_safe_ms", "add_workflow_safe_ms"]
+      },
+      {
+        title: "Host & UI Build",
+        unit: "ms",
+        keys: ["host_release_build_ms", "frontend_build_ms"]
+      },
+      {
+        title: "Compiler & Lowering (ns/op)",
+        unit: "ns",
+        keys: ["parse_notification_ns", "print_notification_ns", "codegen_notification_ns", "check_notification_ns", "check_emit_notification_ns", "structure_notification_ns"]
+      },
+      {
+        title: "Runtime & Scale (ns/op)",
+        unit: "ns",
+        keys: ["orchestrator_submit_wait_ns", "notification_run_ns", "loop_run_ns", "codegen_100_nodes_ns", "check_100_nodes_ns", "check_emit_100_nodes_ns"]
       }
     ];
 
-    function fmtMs(ms) {
-      if (ms == null) return "—";
-      return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`;
+    function fmtVal(val, unit = "ms") {
+      if (val == null) return "—";
+      if (unit === "ns") {
+        if (val >= 1e6) return `${(val / 1e6).toFixed(2)} ms`;
+        if (val >= 1e3) return `${(val / 1e3).toFixed(1)} µs`;
+        return `${Math.round(val)} ns`;
+      }
+      return val >= 1000 ? `${(val / 1000).toFixed(2)} s` : `${Math.round(val)} ms`;
     }
 
     function fmtDelta(cur, prev) {
@@ -205,7 +227,7 @@
         label.setAttribute("y", y + 3);
         label.setAttribute("text-anchor", "end");
         label.setAttribute("class", "axis-label");
-        label.textContent = fmtMs(maxVal * (1 - i / 4));
+        label.textContent = fmtVal(maxVal * (1 - i / 4), group.unit);
         svg.appendChild(label);
       }
 
@@ -239,7 +261,7 @@
           dot.setAttribute("r", "3.5");
           dot.setAttribute("fill", color);
           const title = document.createElementNS(ns, "title");
-          title.textContent = `${key}: ${fmtMs(p.v)} (${p.run.timestamp.slice(0, 10)} @ ${p.run.commit})`;
+          title.textContent = `${key}: ${fmtVal(p.v, group.unit)} (${p.run.timestamp.slice(0, 10)} @ ${p.run.commit})`;
           dot.appendChild(title);
           svg.appendChild(dot);
         }
@@ -287,8 +309,8 @@
           const d = fmtDelta(b.value, p?.value);
           return `<tr>
             <td><code>${b.name}</code></td>
-            <td class="num">${fmtMs(b.value)}</td>
-            <td class="num">${fmtMs(p?.value)}</td>
+            <td class="num">${fmtVal(b.value, b.unit)}</td>
+            <td class="num">${fmtVal(p?.value, b.unit)}</td>
             <td class="num ${d.cls}">${d.text}</td>
           </tr>`;
         }).join("");
