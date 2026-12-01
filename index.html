@@ -151,6 +151,11 @@
         keys: ["host_release_build_ms", "frontend_build_ms"]
       },
       {
+        title: "Build Peak Memory (MB)",
+        unit: "MB",
+        keys: ["host_release_build_max_rss_mb", "cold_debug_max_rss_mb", "warm_source_edit_debug_max_rss_mb", "cold_safe_max_rss_mb", "warm_source_edit_safe_max_rss_mb", "frontend_build_max_rss_mb"]
+      },
+      {
         title: "Compiler & Lowering (ns/op)",
         unit: "ns",
         keys: ["parse_notification_ns", "print_notification_ns", "codegen_notification_ns", "check_notification_ns", "check_emit_notification_ns", "structure_notification_ns"]
@@ -164,6 +169,9 @@
 
     function fmtVal(val, unit = "ms") {
       if (val == null) return "—";
+      if (unit === "MB") {
+        return val >= 1024 ? `${(val / 1024).toFixed(2)} GB` : `${Math.round(val)} MB`;
+      }
       if (unit === "ns") {
         if (val >= 1e6) return `${(val / 1e6).toFixed(2)} ms`;
         if (val >= 1e3) return `${(val / 1e3).toFixed(1)} µs`;
